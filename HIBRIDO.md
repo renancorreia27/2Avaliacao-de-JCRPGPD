@@ -1,26 +1,15 @@
-# Modo híbrido (VPS + PC)
+# Agente permanente e benchmark distribuido (HYBRID3)
 
-Requer JDK 17 ou superior. O código original e o painel local foram preservados. O modo novo usa uma conexão TCP por solicitação, com menu e Worker no mesmo processo cliente. A VPS mantém um serviço em execução e calcula parte dos blocos usando RangeCalculator. Os blocos são distribuídos dinamicamente; um bloco inicial é reservado para cada lado.
+Atualize cliente e servidor juntos. Porta TCP 5050, sem token, endereco padrao 132.226.87.110. Os dois lados executam Java 17 ou superior. Nao substitua os arquivos Benchmark*.java originais do repositorio: HybridBenchmark e um benchmark separado.
 
-## VPS
+## VPS: configuracao inicial unica
 
-Execute `bash iniciar-vps.sh`. O servidor escuta em 0.0.0.0:5050 por padrão. Opcionalmente informe porta e endereço de bind como argumentos. Não execute o Coordinator original simultaneamente na mesma porta.
+Na pasta clonada, execute `mkdir -p out` e `javac --release 17 -encoding UTF-8 -d out $(find src/main/java -name '*.java')`. Encerre o agente antigo antes de ativar o novo. Para manter ativo apos fechar SSH, instale `jcrpgpd-agent.service` em `/etc/systemd/system/`, confira usuario e caminhos (padrao ubuntu e /home/ubuntu/2-Avalia-o-de-JCRPGPD), execute `sudo systemctl daemon-reload` e `sudo systemctl enable --now jcrpgpd-agent`. Para novas atualizacoes, compile e reinicie com `sudo systemctl restart jcrpgpd-agent`. Verifique `sudo systemctl status jcrpgpd-agent`. O agente atende um trabalho de cada vez. Sem autenticacao: permita apenas clientes conhecidos no firewall.
 
 ## Windows
 
-Execute `iniciar-cliente.bat` (duplo clique ou pelo terminal). O inicializador procura Java em `%USERPROFILE%\java`, JAVA_HOME ou PATH. O ZIP inclui `out/` compilado para Java 17; não é necessário compilar no Windows. Também é possível executar `java -cp out br.edu.avaliacao.HybridClient`. O endereço padrão é 132.226.87.110:5050; argumentos opcionais permitem outro endereço e porta. Não há autenticação nem criptografia.
+Extraia o ZIP completo e abra `iniciar-cliente.bat` (classes ja compiladas). Opcao 4 roda o benchmark e gera HTML/CSV em benchmark-results. Sem digitar IP, porta ou token. Se o BAT estiver bloqueado, execute `& "$env:USERPROFILE\java\bin\java.exe" -cp out br.edu.avaliacao.HybridClient` no PowerShell da pasta.
 
-## Presets
+## Metodologia
 
-1. Quadrados concorrente: N=1.000.000, bloco 50.000.
-2. Quadrados paralelo: mesmos parâmetros, 4 threads por máquina.
-3. Quadrados paralelo: N=10.000.000, bloco 500.000, 4 threads.
-4. Comparação dos modos: N=10.000.000, bloco 500.000, 4 threads; uma execução por modo.
-5. Primos paralelo: N=100.000, bloco 5.000, 4 threads.
-6. Personalizado.
-
-Resultados esperados: 333333833333500000 (1 milhão), 333333383333335000000 (10 milhões), 9592 primos. O cliente mostra a contribuição de ambas as máquinas.
-
-## Limitações
-
-Um pedido por vez; um Worker em cada máquina; até quatro threads por lado (VPS também limitada aos processadores disponíveis). N máximo de 100 milhões para quadrados e 10 milhões para primos, até 10000 blocos. Timeout de leitura de 120 segundos. Em caso de desconexão a solicitação falha; o modo híbrido não implementa reenvio ou recuperação de sessão. O modo híbrido não implementa afinidade de CPU; use o painel original para os testes de afinidade e de diferentes quantidades de Workers. O servidor confia no resultado parcial do cliente. Testado em loopback Linux; Windows e Oracle reais ainda precisam ser verificados.
+54 execucoes: 2 operacoes, 3 numeros de Workers (1, 2, 4), 3 modos (concorrente, paralelo, paralelo com afinidade), 3 repeticoes. Um Worker = VPS apenas (referencia); dois = 1 VPS + 1 PC; quatro = 2 VPS + 2 PC. Cada Worker e uma JVM separada; o calculo usa RangeCalculator e laços. O tempo inclui distribuicao, calculo e agregacao, exclui a inicializacao dos Workers. Os resultados sao validados; formula fechada apenas para verificacao dos quadrados. Afinidade limita a ate quatro CPUs permitidas por maquina, compartilhadas pelos Workers. Linux usa taskset; Windows usa PowerShell inline para aplicar e verificar a mascara. Falhas de afinidade aparecem no relatorio, nunca como testes bem-sucedidos. Speedup usa a mediana de 1 Worker concorrente na VPS; eficiencia divide speedup pelas threads de calculo configuradas. A distribuicao de blocos e dinamica na VPS e em lotes no cliente. N maximo 10^13; calculos grandes podem demorar e o timeout de socket e 5 minutos por leitura. Sem recuperacao automatica de falhas no modo hibrido: erro encerra o trabalho, agente permanece disponivel.
