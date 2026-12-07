@@ -1,15 +1,62 @@
-# Agente permanente e benchmark distribuido (HYBRID3)
+# Sistema híbrido — VPS + PC (JCRPGPD)
 
-Atualize cliente e servidor juntos. Porta TCP 5050, sem token, endereco padrao 132.226.87.110. Os dois lados executam Java 17 ou superior. Nao substitua os arquivos Benchmark*.java originais do repositorio: HybridBenchmark e um benchmark separado.
+## Funcionamento
 
-## VPS: configuracao inicial unica
+- O serviço `HybridServer` fica ativo na VPS, usando TCP 5050.
+- O cliente Windows executa `iniciar-cliente.bat`, que compila os fontes utilizando o JDK portátil e abre o menu.
+- O IP `132.226.87.110` e a porta `5050` estão predefinidos no cliente.
+- O cliente solicita os trabalhos; o servidor e o PC processam os blocos. Não há token de aplicação.
+- O protocolo é **HYBRID4**. Cliente e VPS precisam ser atualizados juntos uma única vez.
 
-Na pasta clonada, execute `mkdir -p out` e `javac --release 17 -encoding UTF-8 -d out $(find src/main/java -name '*.java')`. Encerre o agente antigo antes de ativar o novo. Para manter ativo apos fechar SSH, instale `jcrpgpd-agent.service` em `/etc/systemd/system/`, confira usuario e caminhos (padrao ubuntu e /home/ubuntu/2-Avalia-o-de-JCRPGPD), execute `sudo systemctl daemon-reload` e `sudo systemctl enable --now jcrpgpd-agent`. Para novas atualizacoes, compile e reinicie com `sudo systemctl restart jcrpgpd-agent`. Verifique `sudo systemctl status jcrpgpd-agent`. O agente atende um trabalho de cada vez. Sem autenticacao: permita apenas clientes conhecidos no firewall.
+## Benchmark: submenu da opção 4
+
+1. **Leve:** quadrados N=1.000.000 (bloco 50.000) e primos N=100.000 (bloco 5.000).
+2. **Médio:** quadrados N=10.000.000 (bloco 500.000) e primos N=300.000 (bloco 15.000).
+3. **Pesado:** quadrados N=100.000.000 (bloco 1.000.000) e primos N=1.000.000 (bloco 50.000).
+4. **Personalizado:** escolha do exercício, N, bloco, threads e quantidade de repetições.
+5. **Comparar todos:** executa leve, médio e pesado e gera um relatório consolidado.
+
+Cada perfil testa 1, 2 e 4 Workers, nas estratégias concorrente, paralelo e paralelo com afinidade, com três repetições por padrão. O perfil personalizado permite de 1 a 10 repetições. Os dois exercícios usam N distintos nos perfis predefinidos, para que a contagem de primos continue prática.
+
+## Relatórios
+
+Exemplo para o comparativo completo:
+
+```
+benchmark-results/
+  20261207-150000-123-comparativo/
+    comparativo.html
+    comparativo.csv
+    leve/resultados.html
+    leve/resultados.csv
+    medio/resultados.html
+    medio/resultados.csv
+    pesado/resultados.html
+    pesado/resultados.csv
+```
+
+O HTML é autônomo e em PT-BR. Os relatórios exibem mediana, gráficos por estratégia, speedup e distribuição VPS/PC. Os novos relatórios por perfil também incluem dois tempos:
+
+- **Tempo total:** medido no coordenador, entre o início do processamento e o resultado final; inclui TCP e gerenciamento, mas não inicialização das JVMs.
+- **Maior tempo acumulado de cálculo por Worker:** indicador do trabalho computacional no caminho crítico, incluindo a troca local com o subprocesso de cálculo.
+- **Tempo residual:** tempo total menos o maior tempo acumulado de cálculo; inclui rede, filas, sincronização e overhead do coordenador. **Não é uma medida exata de latência e não deve ser descrito como tempo de rede.**
+
+A comunicação TCP continua necessária para calcular de forma distribuída. Não é cientificamente correto simplesmente tirar uma latência estimada do tempo total e apresentar o resultado como desempenho real.
+
+## Implantação na VPS (somente após atualizar os arquivos no GitHub)
+
+```bash
+cd ~/2-Avalia-o-de-JCRPGPD
+git pull origin main
+javac --release 17 -encoding UTF-8 -d out $(find src/main/java -name '*.java')
+sudo systemctl restart jcrpgpd-agent
+sudo systemctl status jcrpgpd-agent --no-pager -l
+```
+
+O serviço `jcrpgpd-agent` deve ficar habilitado para iniciar automaticamente; não é necessário executar comandos na VPS em cada benchmark.
 
 ## Windows
 
-Extraia o ZIP completo e abra `iniciar-cliente.bat` (classes ja compiladas). Opcao 4 roda o benchmark e gera HTML/CSV em benchmark-results. Sem digitar IP, porta ou token. Se o BAT estiver bloqueado, execute `& "$env:USERPROFILE\java\bin\java.exe" -cp out br.edu.avaliacao.HybridClient` no PowerShell da pasta.
+Baixe o projeto atualizado do GitHub e execute `iniciar-cliente.bat`. O inicializador compila os fontes usando o JDK 17+ portátil em `%USERPROFILE%\java`, sem precisar executar scripts PowerShell.
 
-## Metodologia
-
-54 execucoes: 2 operacoes, 3 numeros de Workers (1, 2, 4), 3 modos (concorrente, paralelo, paralelo com afinidade), 3 repeticoes. Um Worker = VPS apenas (referencia); dois = 1 VPS + 1 PC; quatro = 2 VPS + 2 PC. Cada Worker e uma JVM separada; o calculo usa RangeCalculator e laços. O tempo inclui distribuicao, calculo e agregacao, exclui a inicializacao dos Workers. Os resultados sao validados; formula fechada apenas para verificacao dos quadrados. Afinidade limita a ate quatro CPUs permitidas por maquina, compartilhadas pelos Workers. Linux usa taskset; Windows usa PowerShell inline para aplicar e verificar a mascara. Falhas de afinidade aparecem no relatorio, nunca como testes bem-sucedidos. Speedup usa a mediana de 1 Worker concorrente na VPS; eficiencia divide speedup pelas threads de calculo configuradas. A distribuicao de blocos e dinamica na VPS e em lotes no cliente. N maximo 10^13; calculos grandes podem demorar e o timeout de socket e 5 minutos por leitura. Sem recuperacao automatica de falhas no modo hibrido: erro encerra o trabalho, agente permanece disponivel.
+**Nota:** A porta TCP 5050 deve ser acessível apenas a máquinas autorizadas pelo firewall, pois o protocolo não possui autenticação nem criptografia.
