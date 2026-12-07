@@ -15,9 +15,9 @@ Foram desenvolvidas duas estratégias de processamento:
 
 O objetivo é calcular a soma dos quadrados dos números inteiros de 1 até N:
 
-\[
-1^2 + 2^2 + 3^2 + \cdots + N^2
-\]
+<p align="center">
+  <img src="https://latex.codecogs.com/svg.image?1%5E2%20%2B%202%5E2%20%2B%203%5E2%20%2B%20%5Ccdots%20%2B%20N%5E2" />
+</p>
 
 O cálculo é realizado por meio de laços de repetição, sem utilizar uma fórmula matemática fechada.
 
