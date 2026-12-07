@@ -3,8 +3,6 @@ package br.edu.avaliacao;
 import java.io.*;
 import java.math.BigInteger;
 import java.net.*;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.util.concurrent.*;
 
 /** Serviço TCP permanente: um trabalho por vez, com um Worker cloud e um remoto. */
@@ -34,10 +32,8 @@ public final class HybridServer {
     }
     record Partial(BigInteger sum, long blocks, long numbers) {}
     public static void main(String[] args) throws Exception {
-        String token = System.getenv("HYBRID_TOKEN");
-        if (token == null || token.length() < 16) throw new IllegalArgumentException("Defina HYBRID_TOKEN com pelo menos 16 caracteres");
         int port = args.length > 0 ? Integer.parseInt(args[0]) : 5050;
-        String bind = args.length > 1 ? args[1] : "127.0.0.1";
+        String bind = args.length > 1 ? args[1] : "0.0.0.0";
         try (ServerSocket server = new ServerSocket()) {
             server.setReuseAddress(true);
             server.bind(new InetSocketAddress(bind, port));
@@ -46,17 +42,17 @@ public final class HybridServer {
                 try (Socket socket = server.accept()) {
                     socket.setSoTimeout(TIMEOUT);
                     socket.setTcpNoDelay(true);
-                    handle(socket, token);
+                    handle(socket);
                 } catch (Exception e) { System.err.println("Sessao encerrada: " + e); }
             }
         }
     }
-    private static void handle(Socket socket, String token) throws IOException {
+    private static void handle(Socket socket) throws IOException {
         DataInputStream in = new DataInputStream(socket.getInputStream());
         DataOutputStream out = new DataOutputStream(socket.getOutputStream());
         try {
-            if (!in.readUTF().equals("HYBRID1") || !MessageDigest.isEqual(token.getBytes(StandardCharsets.UTF_8), in.readUTF().getBytes(StandardCharsets.UTF_8))) {
-                out.writeUTF("ERROR|Autenticacao invalida"); out.flush(); return;
+            if (!in.readUTF().equals("HYBRID2")) {
+                out.writeUTF("ERROR|Protocolo incompativel"); out.flush(); return;
             }
             Job job = new Job(in.readUTF(), in.readUTF(), in.readLong(), in.readLong(), in.readInt());
             job.validate();
