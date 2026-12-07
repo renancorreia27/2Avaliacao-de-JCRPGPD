@@ -1,10 +1,151 @@
 package br.edu.avaliacao;
-import java.io.*;import java.math.BigInteger;import java.nio.file.*;import java.time.*;import java.time.format.*;import java.util.*;
+
+import java.io.*;
+import java.math.BigInteger;
+import java.nio.file.*;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+
+/** Executa os cenarios na VPS + PC e gera CSV e HTML separados e consolidados. */
 final class HybridBenchmark {
-    record Row(String op,String mode,boolean affinity,int workers,int threads,int rep,HybridClient.Result result,String error){}
-    static void run(String host,int port,long n,long block,int threads,int reps)throws Exception{List<Row> rows=new ArrayList<>();Path dir=Path.of("benchmark-results",LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS")));Files.createDirectories(dir);for(String op:List.of("squares","primes")){BigInteger expected=expected(op,n);for(int w:new int[]{1,2,4})for(int m=0;m<3;m++){String mode=m==0?"concurrent":"parallel";boolean aff=m==2;int t=m==0?1:threads;for(int r=1;r<=reps;r++){System.out.printf("%s | %s | afinidade=%s | workers=%d | repeticao=%d/%d%n",op,mode,aff,w,r,reps);try{HybridClient.Result result=HybridClient.run(host,port,new HybridServer.Job(op,mode,n,block,t,w==1?1:w/2,w==1?0:w/2,aff));if(!expected.toString().equals(result.value())||result.cloudNumbers()+result.clientNumbers()!=n)throw new IOException("Resultado incorreto");rows.add(new Row(op,mode,aff,w,t,r,result,""));}catch(Exception e){System.err.println(e.getMessage());rows.add(new Row(op,mode,aff,w,t,r,null,e.toString()));}write(dir,rows,n,block,reps);}}}System.out.println("Relatorios: "+dir.toAbsolutePath());try{if(java.awt.Desktop.isDesktopSupported())java.awt.Desktop.getDesktop().browse(dir.resolve("resultados.html").toUri());}catch(Exception | java.awt.AWTError ignored){}}
-    static BigInteger expected(String op,long n){if(op.equals("squares")){BigInteger b=BigInteger.valueOf(n);return b.multiply(b.add(BigInteger.ONE)).multiply(b.multiply(BigInteger.TWO).add(BigInteger.ONE)).divide(BigInteger.valueOf(6));}long count=0;for(long i=2;i<=n;i++)if(RangeCalculator.isPrime(i))count++;return BigInteger.valueOf(count);}
-    static double median(List<Row> r){double[] v=r.stream().filter(x->x.result!=null).mapToDouble(x->x.result.seconds()).sorted().toArray();return v.length==0?Double.NaN:(v[(v.length-1)/2]+v[v.length/2])/2;}
-    static String num(double n){return Double.isFinite(n)?String.format(Locale.ROOT,"%.6f",n):"";}static String esc(String s){return s.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;");}static String csv(String s){return "\""+s.replace("\"","\"\"")+"\"";}
-    static void write(Path dir,List<Row> rows,long n,long block,int reps)throws IOException{StringBuilder c=new StringBuilder("operacao,modo,afinidade,workers,threads_por_worker,repeticao,N,bloco,tempo_s,mediana_s,speedup,eficiencia,resultado,blocos_vps,blocos_pc,numeros_vps,numeros_pc,status\n");StringBuilder h=new StringBuilder("<!doctype html><html lang='pt-BR'><meta charset='utf-8'><title>Benchmark distribuido</title><style>body{font:15px system-ui;margin:40px;color:#182533;background:#f5f7fa}table{border-collapse:collapse;width:100%;background:white}td,th{padding:9px;border-bottom:1px solid #ddd;text-align:left}th{background:#18334c;color:white}.bar{background:#207a9c;height:12px;min-width:1px}small{color:#536374}</style><h1>Benchmark distribuido — VPS + PC</h1><p>N="+n+" | bloco="+block+" | repeticoes="+reps+"</p><p>1 Worker: VPS (referencia). 2 Workers: 1 VPS + 1 PC. 4 Workers: 2 VPS + 2 PC. Tempo inclui TCP, calculo e agregacao; exclui inicializacao das JVMs. Afinidade: ate 4 CPUs permitidas por maquina. Eficiencia = speedup / threads de calculo configuradas.</p>");for(String op:List.of("squares","primes")){List<Row> base=rows.stream().filter(x->x.op.equals(op)&&x.workers==1&&x.mode.equals("concurrent")).toList();double baseline=base.size()==reps&&base.stream().allMatch(x->x.result!=null)?median(base):Double.NaN;h.append("<h2>"+op+"</h2><table><tr><th>Workers</th><th>Modo</th><th>Afinidade</th><th>Mediana (s)</th><th>Tempo relativo</th><th>Min / Max (s)</th><th>Speedup</th><th>Eficiencia</th><th>Validos</th></tr>");double max=0;for(Row r:rows)if(r.op.equals(op)&&r.result!=null)max=Math.max(max,r.result.seconds());for(int w:new int[]{1,2,4})for(int m=0;m<3;m++){final int ww=w,mm=m;List<Row> group=rows.stream().filter(x->x.op.equals(op)&&x.workers==ww&&x.mode.equals(mm==0?"concurrent":"parallel")&&x.affinity==(mm==2)).toList();if(group.isEmpty())continue;long valid=group.stream().filter(x->x.result!=null).count();double med=valid==reps?median(group):Double.NaN,sp=baseline/med,eff=sp/(w*group.get(0).threads);double min=group.stream().filter(x->x.result!=null).mapToDouble(x->x.result.seconds()).min().orElse(Double.NaN),mx=group.stream().filter(x->x.result!=null).mapToDouble(x->x.result.seconds()).max().orElse(Double.NaN);h.append("<tr><td>"+w+"</td><td>"+group.get(0).mode+"</td><td>"+group.get(0).affinity+"</td><td>"+num(med)+"</td><td><div class='bar' style='width:"+(Double.isFinite(med)&&max>0?100*med/max:0)+"%'></div></td><td>"+num(min)+" / "+num(mx)+"</td><td>"+num(sp)+"</td><td>"+num(eff*100)+"%</td><td>"+valid+"/"+reps+"</td></tr>");for(Row r:group){HybridClient.Result z=r.result;c.append(String.join(",",op,r.mode,Boolean.toString(r.affinity),""+w,""+r.threads,""+r.rep,""+n,""+block,z==null?"":num(z.seconds()),num(med),num(sp),num(eff),z==null?"":z.value(),z==null?"":""+z.cloudBlocks(),z==null?"":""+z.clientBlocks(),z==null?"":""+z.cloudNumbers(),z==null?"":""+z.clientNumbers(),csv(z==null?r.error:"OK"))).append('\n');}}h.append("</table>");}h.append("<h2>Execucoes com falha</h2>");for(Row r:rows)if(r.result==null)h.append("<p>"+esc(r.op+" / "+r.mode+" / afinidade="+r.affinity+" / workers="+r.workers+" / repeticao="+r.rep+": "+r.error)+"</p>");h.append("<p>Detalhes por repeticao e distribuicao VPS/PC: resultados.csv</p></html>");Files.writeString(dir.resolve("resultados.csv"),c);Files.writeString(dir.resolve("resultados.html"),h);}
+    record Profile(String name, long squaresN, long squaresBlock,
+                   long primesN, long primesBlock, int threads, int reps) {
+        void validate(String operation) {
+            if(threads<1||threads>4||reps<1||reps>10)throw new IllegalArgumentException("Threads 1..4; repeticoes 1..10");
+            if((operation.equals("squares")||operation.equals("both")) && (squaresN<2||squaresN>10_000_000_000_000L||squaresBlock<1||squaresBlock>squaresN))
+                throw new IllegalArgumentException("N/bloco dos quadrados invalidos");
+            if((operation.equals("primes")||operation.equals("both")) && (primesN<2||primesN>10_000_000_000_000L||primesBlock<1||primesBlock>primesN))
+                throw new IllegalArgumentException("N/bloco dos primos invalidos");
+        }
+    }
+    record Row(String profile,String op,String mode,boolean affinity,int workers,int threads,int rep,
+               long n,long block,HybridClient.Result result,String error){}
+    private static final DateTimeFormatter FORMAT = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS");
+    static Profile preset(int option) {
+        return switch(option) {
+            case 1 -> new Profile("leve", 1_000_000,50_000,100_000,5_000,4,3);
+            case 2 -> new Profile("medio",10_000_000,500_000,300_000,15_000,4,3);
+            case 3 -> new Profile("pesado",100_000_000,1_000_000,1_000_000,50_000,4,3);
+            default -> throw new IllegalArgumentException("Perfil invalido");
+        };
+    }
+    private static Path outputDir(String suffix) throws IOException {
+        Path dir=Path.of("benchmark-results",LocalDateTime.now().format(FORMAT)+"-"+suffix);
+        Files.createDirectories(dir);
+        return dir;
+    }
+    // Compatibilidade com chamadas anteriores.
+    static void run(String host,int port,long n,long block,int threads,int reps)throws Exception {
+        runProfile(host,port,new Profile("personalizado",n,block,n,block,threads,reps),"both");
+    }
+    static void runProfile(String host,int port,Profile profile,String operation)throws Exception {
+        profile.validate(operation);
+        Path dir=outputDir(profile.name());
+        List<Row> rows=execute(host,port,profile,operation,dir);
+        System.out.println("Benchmark concluido: " + rows.stream().filter(r->r.result!=null).count()+"/"+rows.size()+" execucoes corretas");
+        System.out.println("HTML: "+dir.resolve("resultados.html").toAbsolutePath());
+        open(dir.resolve("resultados.html"));
+    }
+    static void runAll(String host,int port)throws Exception {
+        Path root=outputDir("comparativo");
+        List<Row> all=new ArrayList<>();
+        for(int i=1;i<=3;i++) {
+            Profile p=preset(i);
+            Path dir=root.resolve(p.name());
+            System.out.println("\n=== PERFIL "+p.name().toUpperCase(Locale.ROOT)+" ===");
+            all.addAll(execute(host,port,p,"both",dir));
+            writeAll(root,all);
+        }
+        System.out.println("\nRelatorio comparativo: "+root.resolve("comparativo.html").toAbsolutePath());
+        open(root.resolve("comparativo.html"));
+    }
+    private static List<Row> execute(String host,int port,Profile p,String operation,Path dir)throws Exception {
+        Files.createDirectories(dir);
+        List<Row> rows=new ArrayList<>();
+        List<String> ops=operation.equals("both")?List.of("squares","primes"):List.of(operation);
+        for(String op:ops) {
+            long n=op.equals("squares")?p.squaresN():p.primesN();
+            long block=op.equals("squares")?p.squaresBlock():p.primesBlock();
+            // Apenas o validador utiliza a formula fechada para quadrados.
+            BigInteger expected=expected(op,n);
+            for(int w:new int[]{1,2,4}) for(int m=0;m<3;m++) {
+                String mode=m==0?"concurrent":"parallel";
+                boolean affinity=m==2;
+                int threads=m==0?1:p.threads();
+                for(int rep=1;rep<=p.reps();rep++) {
+                    System.out.printf("[%s] %s N=%d | %s | afinidade=%s | %d Workers | repeticao %d/%d%n",
+                        p.name(),op,n,mode,affinity,w,rep,p.reps());
+                    try {
+                        int cloud=w==1?1:w/2, client=w==1?0:w/2;
+                        HybridServer.Job job=new HybridServer.Job(op,mode,n,block,threads,cloud,client,affinity);
+                        HybridClient.Result result=HybridClient.run(host,port,job);
+                        if(!expected.toString().equals(result.value())||result.cloudNumbers()+result.clientNumbers()!=n)
+                            throw new IOException("Resultado incorreto ou intervalo incompleto");
+                        rows.add(new Row(p.name(),op,mode,affinity,w,threads,rep,n,block,result,""));
+                    } catch(Exception e) {
+                        System.err.println("Falha no cenario: "+e);
+                        rows.add(new Row(p.name(),op,mode,affinity,w,threads,rep,n,block,null,e.toString()));
+                    }
+                    // Salva progresso a cada execucao, inclusive quando ha falha.
+                    write(dir,rows);
+                }
+            }
+        }
+        return rows;
+    }
+    static BigInteger expected(String op,long n) {
+        if(op.equals("squares")){
+            BigInteger x=BigInteger.valueOf(n);
+            return x.multiply(x.add(BigInteger.ONE)).multiply(x.multiply(BigInteger.TWO).add(BigInteger.ONE)).divide(BigInteger.valueOf(6));
+        }
+        long count=0;
+        for(long i=2;i<=n;i++)if(RangeCalculator.isPrime(i))count++;
+        return BigInteger.valueOf(count);
+    }
+    private static double median(double[] values) {
+        if(values.length==0)return Double.NaN;
+        Arrays.sort(values);
+        return (values[(values.length-1)/2]+values[values.length/2])/2;
+    }
+    static double median(List<Row> rows) {
+        return median(rows.stream().filter(r->r.result!=null).mapToDouble(r->r.result.seconds()).toArray());
+    }
+    static String number(double x){return Double.isFinite(x)?String.format(Locale.ROOT,"%.9f",x):"";}
+    static String quote(String x){return "\""+x.replace("\"","\"\"")+"\"";}
+    static void write(Path dir,List<Row> rows)throws IOException {
+        Files.createDirectories(dir);
+        String csv=csvFor(rows);
+        Files.writeString(dir.resolve("resultados.csv"),csv);
+        HybridDashboard.generate(dir.resolve("resultados.csv"),dir.resolve("resultados.html"));
+    }
+    static String csvFor(List<Row> rows) {
+        StringBuilder c=new StringBuilder("operacao,modo,afinidade,workers,threads_por_worker,repeticao,N,bloco,tempo_s,mediana_s,speedup,eficiencia,resultado,blocos_vps,blocos_pc,numeros_vps,numeros_pc,status,tempo_calculo_critico_s,tempo_residual_s,perfil\n");
+        for(Row r:rows){
+            List<Row> peers=rows.stream().filter(x->x.profile.equals(r.profile())&&x.op.equals(r.op())&&x.workers==r.workers&&x.mode.equals(r.mode)&&x.affinity==r.affinity).toList();
+            double med=median(peers);
+            List<Row> bases=rows.stream().filter(x->x.profile.equals(r.profile())&&x.op.equals(r.op())&&x.workers==1&&x.mode.equals("concurrent")).toList();
+            double base=median(bases);
+            double sp=base/med;
+            double eff=sp/(r.workers*r.threads);
+            HybridClient.Result z=r.result;
+            c.append(String.join(",",
+                r.op,r.mode,Boolean.toString(r.affinity),""+r.workers,""+r.threads,""+r.rep,
+                ""+r.n,""+r.block,z==null?"":number(z.seconds()),number(med),number(sp),number(eff),
+                z==null?"":z.value(),z==null?"":""+z.cloudBlocks(),z==null?"":""+z.clientBlocks(),
+                z==null?"":""+z.cloudNumbers(),z==null?"":""+z.clientNumbers(),
+                quote(z==null?r.error:"OK"),
+                z==null?"":number(z.criticalComputeSeconds()),z==null?"":number(z.residualSeconds()),quote(r.profile)))
+                .append('\n');
+        }
+        return c.toString();
+    }
+    static void writeAll(Path root,List<Row> rows)throws IOException {
+        Files.writeString(root.resolve("comparativo.csv"),csvFor(rows));
+        HybridComparisonDashboard.generate(root.resolve("comparativo.csv"),root.resolve("comparativo.html"));
+    }
+    private static void open(Path report){
+        try {if(java.awt.Desktop.isDesktopSupported())java.awt.Desktop.getDesktop().browse(report.toUri());}
+        catch(Exception | java.awt.AWTError ignored){}
+    }
 }
