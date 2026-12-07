@@ -44,7 +44,7 @@ A implementação também contempla tolerância a falhas: caso um Worker seja de
 ## 5. Estrutura do projeto
 
 ```text
-socket/
+2Avaliacao-de-JCRPGPD/
 ├── src/
 │   └── main/
 │       └── java/
@@ -53,7 +53,10 @@ socket/
 │                   └── avaliacao/
 │                       ├── Coordinator.java
 │                       ├── Worker.java
-│                       └── RangeCalculator.java
+│                       ├── RangeCalculator.java
+│                       ├── Benchmark.java
+│                       ├── BenchmarkProcesses.java
+│                       └── BenchmarkReport.java
 ├── painel.ps1
 ├── run-local.sh
 ├── benchmark.sh
@@ -76,7 +79,7 @@ javac -version
 
 ## 7. Como executar
 
-Abra o PowerShell na pasta do projeto (`socket`) e execute:
+Abra o PowerShell na pasta do projeto e execute:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\painel.ps1
@@ -113,15 +116,44 @@ A afinidade de processador é aplicada somente aos Workers e pode ser habilitada
 
 ### Benchmark comparativo
 
-Ao selecionar a opção 2, o painel executa testes automatizados para os dois exercícios, comparando:
+No Windows, selecione a opção **2** do `painel.ps1`. No Linux, execute na raiz do projeto:
 
-- Estratégia concorrente e paralela.
-- 1, 2 e 4 Workers.
-- Execução paralela com e sem afinidade de processador.
+```bash
+./benchmark.sh
+```
 
-Cada cenário é executado repetidamente, e os tempos são consolidados por meio da mediana, reduzindo a influência de variações pontuais.
+Os parâmetros opcionais são `N`, tamanho do bloco, threads por Worker paralelo, repetições por
+cenário e pasta de saída. O exemplo abaixo usa os valores padrão:
 
-O resultado é apresentado em duas tabelas, uma para cada exercício, destacando a configuração com melhor desempenho.
+```bash
+./benchmark.sh 1000000 50000 4 3 benchmark-results
+```
+
+Use `./benchmark.sh --sem-afinidade 10000 1000 2 1` para uma execução curta sem os
+cenários de afinidade. No Linux, esses cenários usam `taskset` quando disponível. No Windows,
+o PowerShell aplica e confirma a afinidade antes de liberar cada Worker. Ambos selecionam
+até quatro CPUs permitidas e aplicam o mesmo conjunto a todos os Workers do cenário.
+
+Cada execução gera uma subpasta em `benchmark-results/` com dois arquivos:
+
+- **`resultados.html`** — abra no navegador para ver os gráficos de tempo mediano, speedup
+  e eficiência, a faixa entre a menor e a maior medição e a melhor configuração por exercício.
+- **`resultados.csv`** — contém uma linha por repetição com parâmetros, tempos, métricas
+  consolidadas e resultado validado. Usa vírgula como separador e ponto decimal.
+
+O relatório compara 1, 2 e 4 Workers para os dois exercícios, nos modos concorrente e paralelo.
+A referência de cada exercício é a mediana com **1 Worker concorrente**. O speedup divide
+esse tempo pela mediana do cenário. A eficiência divide o speedup pelo total configurado de
+threads de cálculo (`Workers × threads por Worker`). O cenário concorrente tem uma thread
+de cálculo por Worker.
+
+Cada repetição inicia novas JVMs e usa os processos reais do projeto em TCP local.
+A medição do Coordenador começa após todos os Workers se conectarem e inclui a
+distribuição, o cálculo e a agregação. A compilação e o lançamento dos processos ficam
+fora da janela medida. Cada resultado é verificado antes da geração do relatório.
+
+A apresentação dos resultados segue a ideia de tabelas e gráficos do
+[projetoTransaction](https://github.com/rafaeldevpaula/projetoTransaction).
 
 ## 8. Resultados de referência
 
@@ -142,4 +174,3 @@ Os tempos podem variar conforme o hardware, o ambiente de execução e a carga d
 - Os testes podem ser realizados na mesma máquina.
 - A distribuição dinâmica permite que os Workers recebam novos blocos conforme concluem suas tarefas.
 - Os resultados numéricos são conferidos ao final de cada execução.
-- O benchmark não gera arquivos CSV; os resultados são apresentados diretamente no terminal.

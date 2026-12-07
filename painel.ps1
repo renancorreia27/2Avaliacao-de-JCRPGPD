@@ -143,92 +143,12 @@ function Executar-Benchmark {
     if ($repeticoes -lt 1 -or $repeticoes -gt 10) { throw "Escolha entre 1 e 10 repetições por cenário." }
 
     Write-Host "`nSerão comparados os dois exercícios, os modos concorrente/paralelo e 1, 2 e 4 Workers." -ForegroundColor Gray
-    Write-Host "As execuções individuais ficarão ocultas; ao final, serão exibidas duas tabelas consolidadas." -ForegroundColor Gray
+    Write-Host "O benchmark gera um relatório HTML e um arquivo CSV." -ForegroundColor Gray
     $confirmar = Read-Host "Continuar? (S/N)"
-    if ($confirmar -notin @("S","s")) { return }
+    if ($confirmar -ne "S") { return }
 
-    $linhas = @()
-    $totalCenarios = 18
-    $totalExecucoes = $totalCenarios * $repeticoes
-    $execucaoAtual = 0
-
-    foreach ($op in @("squares","primes")) {
-        foreach ($modo in @("concurrent","parallel")) {
-            foreach ($w in @(1,2,4)) {
-                $affCases = if ($modo -eq "parallel") { @($false,$true) } else { @($false) }
-                foreach ($aff in $affCases) {
-                    $tempos = @()
-                    $resultado = ""
-                    for ($r = 1; $r -le $repeticoes; $r++) {
-                        $execucaoAtual++
-                        $opLabel = if ($op -eq "squares") { "Soma dos quadrados" } else { "Contagem de primos" }
-                        $modoLabel = if ($modo -eq "parallel") { "Paralelo" } else { "Concorrente" }
-                        $affLabel = if ($modo -eq "concurrent") { "N/A" } elseif ($aff) { "Sim" } else { "Não" }
-                        $status = "$opLabel | $modoLabel | Workers=$w | Afinidade=$affLabel | Repetição $r/$repeticoes"
-                        Write-Host "`rExecutando teste $execucaoAtual de $totalExecucoes..." -NoNewline
-
-                        $saida = Executar-Cenario $op $modo $n $w $bloco $par $aff 5050 $false
-                        if ($saida -match "Tempo total:\s*([\d,\.]+)\s*s") {
-                            $tempoTexto = $Matches[1].Replace(",", ".")
-                            $tempos += [double]::Parse($tempoTexto, [Globalization.CultureInfo]::InvariantCulture)
-                        } else { throw "Não foi possível ler o tempo do Coordenador." }
-                        if ($saida -match "Resultado exato:\s*(\d+)") { $resultado = $Matches[1] }
-                    }
-
-                    $ordenados = @($tempos | Sort-Object)
-                    $meio = [int][Math]::Floor($ordenados.Count / 2)
-                    if ($ordenados.Count % 2 -eq 1) {
-                        $mediana = $ordenados[$meio]
-                    } else {
-                        $mediana = ($ordenados[$meio - 1] + $ordenados[$meio]) / 2
-                    }
-
-                    $linhas += [PSCustomObject]@{
-                        Operacao = if ($op -eq "squares") { "Soma dos quadrados" } else { "Contagem de primos" }
-                        Modo = if ($modo -eq "parallel") { "Paralelo" } else { "Concorrente" }
-                        Workers = $w
-                        Afinidade = if ($modo -eq "concurrent") { "N/A" } elseif ($aff) { "Sim" } else { "Não" }
-                        Mediana_s = [Math]::Round($mediana, 6)
-                        Resultado = $resultado
-                    }
-                }
-            }
-        }
-    }
-    Write-Host "`n`nBenchmark concluído. Exibindo resultados..." -ForegroundColor Green
-
-    foreach ($operacao in @("Soma dos quadrados", "Contagem de primos")) {
-        $dados = @($linhas | Where-Object { $_.Operacao -eq $operacao })
-        $melhor = $dados | Sort-Object Mediana_s | Select-Object -First 1
-
-        Write-Host "`n==============================================================" -ForegroundColor Cyan
-        Write-Host "  $operacao" -ForegroundColor Cyan
-        Write-Host "==============================================================" -ForegroundColor Cyan
-        Write-Host ("{0,-14} {1,8} {2,12} {3,16}" -f "Estratégia", "Workers", "Afinidade", "Mediana (s)") -ForegroundColor White
-        Write-Host ("{0,-14} {1,8} {2,12} {3,16}" -f ("-" * 14), ("-" * 8), ("-" * 12), ("-" * 16)) -ForegroundColor DarkGray
-
-        foreach ($linha in $dados) {
-            $texto = "{0,-14} {1,8} {2,12} {3,16:N6}" -f $linha.Modo, $linha.Workers, $linha.Afinidade, $linha.Mediana_s
-            if ($linha -eq $melhor) {
-                Write-Host $texto -ForegroundColor Green
-            } elseif ($linha.Afinidade -eq "Sim") {
-                Write-Host $texto -ForegroundColor Yellow
-            } else {
-                Write-Host $texto -ForegroundColor Gray
-            }
-        }
-
-        $resultados = @($dados | Select-Object -ExpandProperty Resultado -Unique)
-        if ($resultados.Count -eq 1) {
-            Write-Host "`nResultado calculado: $($resultados[0])" -ForegroundColor Green
-        } else {
-            Write-Host "`nATENÇÃO: os resultados das execuções não coincidiram." -ForegroundColor Red
-            Write-Host ($resultados -join " | ") -ForegroundColor Red
-        }
-        Write-Host ("Melhor tempo mediano: {0} s ({1}, {2} Worker(s), afinidade: {3})" -f $melhor.Mediana_s, $melhor.Modo, $melhor.Workers, $melhor.Afinidade) -ForegroundColor Green
-    }
-
-    Write-Host "`nBenchmark concluído." -ForegroundColor Cyan
+    & java -cp out br.edu.avaliacao.Benchmark "$n" "$bloco" "$par" "$repeticoes"
+    if ($LASTEXITCODE -ne 0) { throw "Consulte a mensagem de falha do benchmark." }
 }
 
 try {
