@@ -8,11 +8,18 @@ Execute `bash iniciar-vps.sh`. O servidor escuta em 0.0.0.0:5050 por padrão. Op
 
 ## Windows
 
-Na pasta do projeto execute `powershell -ExecutionPolicy Bypass -File .\iniciar-cliente.ps1`. Informe o IP da VPS e a porta (Enter para 5050). O script detecta o JDK portátil em `%USERPROFILE%\java` caso javac não esteja no PATH. Não há autenticação nem criptografia; qualquer cliente com acesso à porta pode enviar pedidos.
+Execute `iniciar-cliente.bat` (duplo clique ou pelo terminal). O inicializador procura Java em `%USERPROFILE%\java`, JAVA_HOME ou PATH. O ZIP inclui `out/` compilado para Java 17; não é necessário compilar no Windows. Também é possível executar `java -cp out br.edu.avaliacao.HybridClient`. O endereço padrão é 132.226.87.110:5050; argumentos opcionais permitem outro endereço e porta. Não há autenticação nem criptografia.
 
-## Teste
+## Presets
 
-Escolha soma dos quadrados, N=1000000, bloco=50000, threads=4, modo paralelo. Resultado esperado: 333333833333500000. O cliente mostra quantos blocos e números cada máquina calculou. O menu de comparação roda uma execução concorrente e uma paralela (não é benchmark estatístico).
+1. Quadrados concorrente: N=1.000.000, bloco 50.000.
+2. Quadrados paralelo: mesmos parâmetros, 4 threads por máquina.
+3. Quadrados paralelo: N=10.000.000, bloco 500.000, 4 threads.
+4. Comparação dos modos: N=10.000.000, bloco 500.000, 4 threads; uma execução por modo.
+5. Primos paralelo: N=100.000, bloco 5.000, 4 threads.
+6. Personalizado.
+
+Resultados esperados: 333333833333500000 (1 milhão), 333333383333335000000 (10 milhões), 9592 primos. O cliente mostra a contribuição de ambas as máquinas.
 
 ## Limitações
 
